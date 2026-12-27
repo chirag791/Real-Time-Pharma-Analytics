@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Real-Time Pharma Analytics Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --card: #263449; --accent: #38bdf8;
+    --green: #34d399; --amber: #fbbf24; --red: #f87171; --text: #e2e8f0; --muted: #94a3b8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  header {
+    background: linear-gradient(90deg, #0ea5e9, #6366f1);
+    padding: 18px 28px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    box-shadow: 0 4px 20px rgba(0,0,0,.4); position: sticky; top: 0; z-index: 100;
+  }
+  header h1 { font-size: 1.35rem; color: #fff; }
+  header .badge { background: rgba(255,255,255,.2); color: #fff; padding: 4px 12px; border-radius: 12px; font-size: .75rem; }
+
+  nav { display: flex; gap: 10px; padding: 14px 28px; flex-wrap: wrap; }
+  .tab-btn {
+    background: var(--panel); color: var(--text); border: 1px solid #334155;
+    padding: 10px 22px; border-radius: 10px; cursor: pointer; font-size: .95rem; font-weight: 600;
+    transition: all .2s;
+  }
+  .tab-btn:hover { background: #334155; transform: translateY(-1px); }
+  .tab-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+
+  main { padding: 8px 28px 40px; }
+  .view { display: none; }
+  .view.active { display: block; animation: fadeIn .3s; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 16px 0 24px; }
+  .kpi {
+    background: var(--panel); border-radius: 14px; padding: 18px 20px;
+    border-left: 4px solid var(--accent); box-shadow: 0 2px 10px rgba(0,0,0,.25);
+  }
+  .kpi h3 { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+  .kpi .val { font-size: 1.7rem; font-weight: 700; }
+  .kpi .sub { font-size: .78rem; color: var(--muted); margin-top: 4px; }
+
+  .filters {
+    background: var(--panel); border-radius: 14px; padding: 16px 20px; margin-bottom: 20px;
+    display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end;
+  }
+  .filters label { display: block; font-size: .75rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+  .filters select, .filters input {
+    background: #0f172a; color: var(--text); border: 1px solid #334155; border-radius: 8px;
+    padding: 8px 10px; min-width: 150px; font-size: .9rem;
+  }
+  .btn {
+    background: var(--accent); color: #0f172a; border: none; border-radius: 8px;
+    padding: 9px 20px; cursor: pointer; font-weight: 700; font-size: .88rem; transition: all .15s;
+  }
+  .btn:hover { filter: brightness(1.15); }
+  .btn.ghost { background: transparent; color: var(--muted); border: 1px solid #334155; }
+
+  .chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
+  .chart-card {
+    background: var(--panel); border-radius: 14px; padding: 18px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.25);
+  }
+  .chart-card h3 { font-size: 1rem; margin-bottom: 12px; color: var(--accent); }
+  .chart-wrap { position: relative; height: 300px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 14px; overflow: hidden; }
+  th { background: #334155; text-align: left; padding: 10px 14px; font-size: .78rem; text-transform: uppercase; color: var(--muted); cursor: pointer; user-select: none; }
+  th:hover { color: var(--accent); }
+  th.sorted::after { content: " ▾"; color: var(--accent); }
+  td { padding: 9px 14px; border-top: 1px solid #33415555; font-size: .88rem; }
+  tr:hover td { background: #33415533; }
+  .tbl-wrap { border-radius: 14px; overflow: auto; max-height: 560px; margin-top: 8px; }
+  .pill { background: #334155; border-radius: 10px; padding: 2px 10px; font-size: .75rem; }
+  .price { color: var(--green); font-weight: 600; }
+
+  /* pagination */
+  .pagination { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .pagination button {
+    background: var(--panel); color: var(--text); border: 1px solid #334155;
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: .85rem; transition: all .15s;
+  }
+  .pagination button:hover { background: #334155; }
+  .pagination button.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+  .pagination button:disabled { opacity: .35; cursor: not-allowed; }
+  .pagination .pg-info { color: var(--muted); font-size: .82rem; margin: 0 6px; }
+
+  #status { position: fixed; bottom: 12px; right: 16px; font-size: .78rem; color: var(--muted); }
+  .loading { text-align: center; padding: 80px; color: var(--muted); font-size: 1.1rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>💊 Real-Time Pharma Analytics</h1>
+  <span class="badge" id="hdr-badge">Loading…</span>
+</header>
+
+<nav>
+  <button class="tab-btn active" data-view="sales" onclick="showView('sales')">📊 Sales Dashboard</button>
+  <button class="tab-btn" data-view="products" onclick="showView('products')">🧪 Product Explorer</button>
+  <button class="tab-btn" data-view="market" onclick="showView('market')">🏭 Market Overview</button>
+</nav>
+
+<main>
+  <!-- SALES VIEW -->
+  <section id="view-sales" class="view active">
+    <div class="kpi-grid" id="sales-kpis"></div>
+
+    <div class="filters">
+      <div><label>Region</label><select id="f-region" onchange="applySalesFilters()"></select></div>
+      <div><label>Manufacturer</label><select id="f-mfr" onchange="applySalesFilters()"></select></div>
+      <div><label>Dosage Form</label><select id="f-form" onchange="applySalesFilters()"></select></div>
+      <div><label>Customer Type</label><select id="f-cust" onchange="applySalesFilters()"></select></div>
+      <div><label>From Date</label><input type="date" id="f-from" onchange="applySalesFilters()"></div>
+      <div><label>To Date</label><input type="date" id="f-to" onchange="applySalesFilters()"></div>
+      <button class="btn ghost" onclick="resetSalesFilters()">↺ Reset</button>
+      <button class="btn" onclick="applySalesFilters()">Apply</button>
+    </div>
+
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Revenue by Region</h3><div class="chart-wrap"><canvas id="c-region"></canvas></div></div>
+      <div class="chart-card"><h3>Revenue by Manufacturer</h3><div class="chart-wrap"><canvas id="c-mfr"></canvas></div></div>
+      <div class="chart-card"><h3>Monthly Revenue Trend</h3><div class="chart-wrap"><canvas id="c-trend"></canvas></div></div>
+      <div class="chart-card"><h3>Units by Customer Type</h3><div class="chart-wrap"><canvas id="c-cust"></canvas></div></div>
+      <div class="chart-card"><h3>Dosage Form Mix</h3><div class="chart-wrap"><canvas id="c-form"></canvas></div></div>
+      <div class="chart-card"><h3>Top Drugs by Revenue</h3><div class="chart-wrap"><canvas id="c-drug"></canvas></div></div>
+    </div>
+
+    <h3 style="margin:24px 0 4px">📄 Transaction Details</h3>
+    <div class="tbl-wrap"><table id="sales-table"></table></div>
+  </section>
+
+  <!-- PRODUCTS VIEW -->
+  <section id="view-products" class="view">
+    <div class="kpi-grid" id="prod-kpis"></div>
+
+    <div class="filters">
+      <div><label>Search</label><input type="text" id="p-search" placeholder="Brand / ingredient…" oninput="applyProductFilters()"></div>
+      <div><label>Therapeutic Class</label><select id="p-tc" onchange="applyProductFilters()"></select></div>
+      <div><label>Dosage Form</label><select id="p-form" onchange="applyProductFilters()"></select></div>
+      <div><label>Manufacturer</label><select id="p-mfr" onchange="applyProductFilters()"></select></div>
+      <div><label>Max Price (₹)</label><input type="number" id="p-maxprice" placeholder="e.g. 500" oninput="applyProductFilters()"></div>
+      <div><label>Sort</label>
+        <select id="p-sort" onchange="applyProductFilters()">
+          <option value="name">Name A→Z</option>
+          <option value="price-asc">Price Low→High</option>
+          <option value="price-desc">Price High→Low</option>
+        </select>
+      </div>
+      <button class="btn ghost" onclick="resetProductFilters()">↺ Reset</button>
+    </div>
+
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Products by Therapeutic Class (Top 15)</h3><div class="chart-wrap"><canvas id="pc-tc"></canvas></div></div>
+      <div class="chart-card"><h3>Top Manufacturers by Product Count</h3><div class="chart-wrap"><canvas id="pc-mfr"></canvas></div></div>
+      <div class="chart-card"><h3>Dosage Form Distribution</h3><div class="chart-wrap"><canvas id="pc-form"></canvas></div></div>
+      <div class="chart-card"><h3>Price Distribution</h3><div class="chart-wrap"><canvas id="pc-price"></canvas></div></div>
+    </div>
+
+    <h3 style="margin:24px 0 4px">🧪 Products <span id="p-count" class="pill"></span></h3>
+    <div class="tbl-wrap"><table id="prod-table"></table></div>
+    <div class="pagination" id="prod-pagination"></div>
+  </section>
+
+  <!-- MARKET VIEW -->
+  <section id="view-market" class="view">
+    <div class="kpi-grid" id="mk-kpis"></div>
+    <div class="chart-grid">
+      <div class="chart-card"><h3>Therapeutic Classes — Full Market</h3><div class="chart-wrap"><canvas id="mk-tc"></canvas></div></div>
+      <div class="chart-card"><h3>Top 25 Manufacturers</h3><div class="chart-wrap"><canvas id="mk-mfr"></canvas></div></div>
+    </div>
+  </section>
+</main>
+
+<div id="status">Powered by project data • Sales: <span id="st-sales"></span> • Products: <span id="st-prod"></span></div>
+
+<script src="data.js"></script>
+<script>
+const fmtMoney = n => "$" + (n >= 1e6 ? (n/1e6).toFixed(2) + "M" : n >= 1e3 ? (n/1e3).toFixed(1) + "K" : Math.round(n));
+const fmtInr = n => "₹" + (n >= 1e5 ? (n/1e5).toFixed(2) + "L" : n >= 1e3 ? (n/1e3).toFixed(1) + "K" : Math.round(n));
+Chart.defaults.color = "#94a3b8";
+Chart.defaults.borderColor = "#33415566";
+const PALETTE = ["#38bdf8","#34d399","#fbbf24","#f87171","#a78bfa","#f472b6","#22d3ee","#fb923c","#4ade80","#e879f9"];
+
+let salesFiltered = [...SALES];
+
+function showView(v) {
+  document.querySelectorAll(".view").forEach(e => e.classList.remove("active"));
+  document.getElementById("view-" + v).classList.add("active");
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+}
+
+/* ---------- SALES ---------- */
+function fillSelect(id, values, allLabel) {
+  const sel = document.getElementById(id);
+  sel.innerHTML = `<option value="">${allLabel}</option>` + values.map(v => `<option>${v}</option>`).join("");
+}
+
+function initSales() {
+  fillSelect("f-region", [...new Set(SALES.map(s => s.region))].sort(), "All Regions");
+  fillSelect("f-mfr", [...new Set(SALES.map(s => s.mfr))].sort(), "All Manufacturers");
+  fillSelect("f-form", [...new Set(SALES.map(s => s.form))].sort(), "All Forms");
+  fillSelect("f-cust", [...new Set(SALES.map(s => s.cust))].sort(), "All Customers");
+  applySalesFilters();
+}
+
+function getSalesFiltered() {
+  const r = f("f-region"), m = f("f-mfr"), fo = f("f-form"), c = f("f-cust"), from = f("f-from"), to = f("f-to");
+  return SALES.filter(s =>
+    (!r || s.region === r) && (!m || s.mfr === m) && (!fo || s.form === fo) && (!c || s.cust === c) &&
+    (!from || s.date >= from) && (!to || s.date <= to));
+}
+const f = id => document.getElementById(id).value;
+
+function applySalesFilters() {
+  salesFiltered = getSalesFiltered();
+  const rev = salesFiltered.reduce((a, s) => a + s.revenue, 0);
+  const units = salesFiltered.reduce((a, s) => a + s.units, 0);
+  const avg = salesFiltered.length ? rev / salesFiltered.length : 0;
+  document.getElementById("sales-kpis").innerHTML = `
+    <div class="kpi"><h3>Total Revenue</h3><div class="val" style="color:var(--green)">${fmtMoney(rev)}</div><div class="sub">${salesFiltered.length} transactions</div></div>
+    <div class="kpi"><h3>Total Units Sold</h3><div class="val">${units.toLocaleString()}</div><div class="sub">packages</div></div>
+    <div class="kpi"><h3>Avg Revenue / Sale</h3><div class="val" style="color:var(--amber)">${fmtMoney(avg)}</div><div class="sub">per transaction</div></div>
+    <div class="kpi"><h3>Active Filters</h3><div class="val">${[f("f-region"), f("f-mfr"), f("f-form"), f("f-cust"), f("f-from"), f("f-to")].filter(Boolean).length}</div><div class="sub">click Reset to clear</div></div>`;
+  drawSalesCharts();
+  renderSalesTable();
+}
+
+function resetSalesFilters() {
+  ["f-region","f-mfr","f-form","f-cust","f-from","f-to"].forEach(i => document.getElementById(i).value = "");
+  applySalesFilters();
+}
+
+const charts = {};
+function chart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), cfg);
+}
+
+function topN(arr, key, n = 8) {
+  const m = {};
+  arr.forEach(s => m[s[key]] = (m[s[key]] || 0) + s.revenue);
+  return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
+}
+
+function drawSalesCharts() {
+  const d = salesFiltered;
+  const region = topN(d, "region");
+  chart("c-region", { type: "bar", data: { labels: region.map(x => x[0]), datasets: [{ label: "Revenue", data: region.map(x => x[1]), backgroundColor: PALETTE }] },
+    options: { plugins: { legend: { display: false } }, maintainAspectRatio: false } });
+
+  const mfr = topN(d, "mfr");
+  chart("c-mfr", { type: "bar", data: { labels: mfr.map(x => x[0]), datasets: [{ data: mfr.map(x => x[1]), backgroundColor: "#a78bfa" }] },
+    options: { plugins: { legend: { display: false } }, indexAxis: "y", maintainAspectRatio: false } });
+
+  const months = {};
+  d.forEach(s => { const m = s.date.slice(0, 7); months[m] = (months[m] || 0) + s.revenue; });
+  const mk = Object.keys(months).sort();
+  chart("c-trend", { type: "line", data: { labels: mk, datasets: [{ label: "Revenue", data: mk.map(k => months[k]), borderColor: "#34d399", backgroundColor: "#34d39933", fill: true, tension: .35 }] },
+    options: { maintainAspectRatio: false } });
+
+  const cust = {};
+  d.forEach(s => cust[s.cust] = (cust[s.cust] || 0) + s.units);
+  chart("c-cust", { type: "doughnut", data: { labels: Object.keys(cust), datasets: [{ data: Object.values(cust), backgroundColor: PALETTE }] },
+    options: { maintainAspectRatio: false } });
+
+  const form = {};
+  d.forEach(s => form[s.form] = (form[s.form] || 0) + s.revenue);
+  chart("c-form", { type: "polarArea", data: { labels: Object.keys(form), datasets: [{ data: Object.values(form), backgroundColor: PALETTE.map(c => c + "cc") }] },
+    options: { maintainAspectRatio: false } });
+
+  const drug = topN(d, "drug", 7);
+  chart("c-drug", { type: "bar", data: { labels: drug.map(x => x[0]), datasets: [{ data: drug.map(x => x[1]), backgroundColor: "#f472b6" }] },
+    options: { plugins: { legend: { display: false } }, maintainAspectRatio: false } });
+}
+
+let salesSortKey = "date", salesSortDir = -1;
+function renderSalesTable() {
+  const rows = [...salesFiltered].sort((a, b) => {
+    const x = a[salesSortKey], y = b[salesSortKey];
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * salesSortDir;
+  }).slice(0, 200);
+  const cols = [["date","Sale Date"],["drug","Drug"],["mfr","Manufacturer"],["form","Form"],["region","Region"],["cust","Customer"],["units","Units Sold"],["revenue","Revenue"]];
+  const t = document.getElementById("sales-table");
+  t.innerHTML = "<tr>" + cols.map(([k, l]) => `<th onclick="sortSales('${k}')" class="${k===salesSortKey?'sorted':''}">${l}</th>`).join("") + "</tr>" +
+    rows.map(s => `<tr><td>${s.date}</td><td>${s.drug}</td><td>${s.mfr}</td><td>${s.form}</td><td>${s.region}</td><td>${s.cust}</td><td>${s.units.toLocaleString()}</td><td class="price">${fmtMoney(s.revenue)}</td></tr>`).join("");
+}
+function sortSales(k) { salesSortDir = (k === salesSortKey) ? -salesSortDir : -1; salesSortKey = k; renderSalesTable(); }
+
+/* ---------- PRODUCTS ---------- */
+let prodFiltered = [...PRODUCTS];
+
+function initProducts() {
+  fillSelect("p-tc", Object.keys(AGG.tc).sort(), `All Classes (${Object.keys(AGG.tc).length})`);
+  fillSelect("p-form", [...new Set(PRODUCTS.map(p => p.form))].filter(Boolean).sort(), "All Forms");
+  fillSelect("p-mfr", Object.keys(AGG.mfr).sort(), "All Manufacturers");
+  applyProductFilters();
+}
+
+function applyProductFilters() {
+  const q = f("p-search").toLowerCase(), tc = f("p-tc"), fo = f("p-form"), mfr = f("p-mfr"), max = parseFloat(f("p-maxprice"));
+  prodFiltered = PRODUCTS.filter(p =>
+    (!q || p.name.toLowerCase().includes(q) || (p.ingredient || "").toLowerCase().includes(q)) &&
+    (!tc || p.tc === tc) && (!fo || p.form === fo) && (!mfr || p.mfr === mfr) && (!max || p.price <= max));
+
+  const sort = f("p-sort");
+  if (sort === "price-asc") prodFiltered.sort((a, b) => a.price - b.price);
+  else if (sort === "price-desc") prodFiltered.sort((a, b) => b.price - a.price);
+  else prodFiltered.sort((a, b) => a.name.localeCompare(b.name));
+
+  const prices = prodFiltered.map(p => p.price).filter(x => x > 0);
+  const avgP = prices.length ? prices.reduce((a, b) => a + b) / prices.length : 0;
+  document.getElementById("prod-kpis").innerHTML = `
+    <div class="kpi"><h3>Matching Products</h3><div class="val" style="color:var(--accent)">${prodFiltered.length.toLocaleString()}</div><div class="sub">of ${PRODUCTS.length.toLocaleString()} sampled</div></div>
+    <div class="kpi"><h3>Average Price</h3><div class="val" style="color:var(--green)">${fmtInr(avgP)}</div></div>
+    <div class="kpi"><h3>Most Expensive</h3><div class="val" style="color:var(--amber)">${fmtInr(Math.max(0, ...prices))}</div></div>
+    <div class="kpi"><h3>Cheapest</h3><div class="val">₹${Math.min(...(prices.length ? prices : [0])).toFixed(2)}</div></div>`;
+
+  document.getElementById("p-count").textContent = prodFiltered.length.toLocaleString() + " results";
+  prodPage = 1;
+
+  // charts
+  const tcc = {}, mfrc = {}, formc = {};
+  prodFiltered.forEach(p => { tcc[p.tc] = (tcc[p.tc] || 0) + 1; mfrc[p.mfr] = (mfrc[p.mfr] || 0) + 1; formc[p.form] = (formc[p.form] || 0) + 1; });
+  const tcTop = Object.entries(tcc).sort((a, b) => b[1] - a[1]).slice(0, 15);
+  chart("pc-tc", { type: "bar", data: { labels: tcTop.map(x => x[0]), datasets: [{ data: tcTop.map(x => x[1]), backgroundColor: PALETTE }] }, options: { plugins: { legend: { display: false } }, maintainAspectRatio: false } });
+  const mfrTop = Object.entries(mfrc).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  chart("pc-mfr", { type: "bar", data: { labels: mfrTop.map(x => x[0]), datasets: [{ data: mfrTop.map(x => x[1]), backgroundColor: "#22d3ee" }] }, options: { plugins: { legend: { display: false } }, indexAxis: "y", maintainAspectRatio: false } });
+  const formTop = Object.entries(formc).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  chart("pc-form", { type: "doughnut", data: { labels: formTop.map(x => x[0]), datasets: [{ data: formTop.map(x => x[1]), backgroundColor: PALETTE }] }, options: { maintainAspectRatio: false } });
+
+  const bins = [0, 50, 100, 200, 500, 1000, 5000, Infinity];
+  const labels = ["₹0-50","₹50-100","₹100-200","₹200-500","₹500-1K","₹1K-5K","₹5K+"];
+  const counts = new Array(labels.length).fill(0);
+  prodFiltered.forEach(p => { for (let i = 0; i < bins.length - 1; i++) if (p.price >= bins[i] && p.price < bins[i+1]) { counts[i]++; break; } });
+  chart("pc-price", { type: "bar", data: { labels, datasets: [{ data: counts, backgroundColor: "#fbbf24" }] }, options: { plugins: { legend: { display: false } }, maintainAspectRatio: false } });
+
+  renderProductTable();
+}
+
+function resetProductFilters() {
+  ["p-search","p-tc","p-form","p-mfr","p-maxprice"].forEach(i => document.getElementById(i).value = "");
+  document.getElementById("p-sort").value = "name";
+  applyProductFilters();
+}
+
+let prodPage = 1;
+const PROD_PER_PAGE = 100;
+
+function renderProductTable() {
+  const totalPages = Math.ceil(prodFiltered.length / PROD_PER_PAGE);
+  if (prodPage > totalPages) prodPage = 1;
+
+  const start = (prodPage - 1) * PROD_PER_PAGE;
+  const rows = prodFiltered.slice(start, start + PROD_PER_PAGE);
+
+  const t = document.getElementById("prod-table");
+  t.innerHTML = `<tr><th>Brand Name</th><th>Manufacturer</th><th>Ingredient</th><th>Class</th><th>Form</th><th>Pack</th><th>Price (₹)</th></tr>` +
+    rows.map(p => `<tr><td><b>${p.name}</b></td><td>${p.mfr}</td><td>${p.ingredient || "-"}</td><td><span class="pill">${p.tc || "N/A"}</span></td><td>${p.form || "-"}</td><td>${p.pack || "-"}</td><td class="price">${p.price.toFixed(2)}</td></tr>`).join("");
+
+  // pagination controls
+  const pg = document.getElementById("prod-pagination");
+  if (totalPages <= 1) { pg.innerHTML = ""; return; }
+
+  let html = "";
+  html += `<button onclick="goPage(1)" ${prodPage===1?"disabled":""}>« First</button>`;
+  html += `<button onclick="goPage(${prodPage-1})" ${prodPage===1?"disabled":""}>‹ Prev</button>`;
+
+  // window of 5 pages around current
+  const delta = 2;
+  const lo = Math.max(1, prodPage - delta);
+  const hi = Math.min(totalPages, prodPage + delta);
+  if (lo > 1) html += `<span class="pg-info">…</span>`;
+  for (let p = lo; p <= hi; p++) {
+    html += `<button onclick="goPage(${p})" class="${p===prodPage?"active":""}">${p}</button>`;
+  }
+  if (hi < totalPages) html += `<span class="pg-info">…</span>`;
+
+  html += `<button onclick="goPage(${prodPage+1})" ${prodPage===totalPages?"disabled":""}>Next ›</button>`;
+  html += `<button onclick="goPage(${totalPages})" ${prodPage===totalPages?"disabled":""}>Last »</button>`;
+  html += `<span class="pg-info">Page ${prodPage} of ${totalPages.toLocaleString()} &nbsp;|&nbsp; ${start+1}–${Math.min(start+PROD_PER_PAGE, prodFiltered.length)} of ${prodFiltered.length.toLocaleString()} products</span>`;
+
+  pg.innerHTML = html;
+}
+
+function goPage(p) {
+  prodPage = p;
+  renderProductTable();
+  document.getElementById("prod-table").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ---------- MARKET ---------- */
+function initMarket() {
+  const totalProducts = Object.values(AGG.tc).reduce((a, b) => a + b, 0);
+  document.getElementById("mk-kpis").innerHTML = `
+    <div class="kpi"><h3>Total Active Products (Market)</h3><div class="val" style="color:var(--accent)">${totalProducts.toLocaleString()}</div><div class="sub">discontinued removed</div></div>
+    <div class="kpi"><h3>Therapeutic Classes</h3><div class="val">${Object.keys(AGG.tc).length}</div></div>
+    <div class="kpi"><h3>Manufacturers</h3><div class="val">${Object.keys(AGG.mfr).length}+</div><div class="sub">top 40 shown</div></div>
+    <div class="kpi"><h3>Largest Class</h3><div class="val" style="color:var(--green)">${Object.entries(AGG.tc)[0][0]}</div><div class="sub">${Object.entries(AGG.tc)[0][1].toLocaleString()} products</div></div>`;
+
+  const tcTop = Object.entries(AGG.tc).slice(0, 20);
+  chart("mk-tc", { type: "bar", data: { labels: tcTop.map(x => x[0]), datasets: [{ data: tcTop.map(x => x[1]), backgroundColor: PALETTE }] }, options: { plugins: { legend: { display: false } }, maintainAspectRatio: false, scales: { x: { ticks: { maxRotation: 60, minRotation: 45 } } } } });
+  const mfrTop = Object.entries(AGG.mfr).slice(0, 25);
+  chart("mk-mfr", { type: "bar", data: { labels: mfrTop.map(x => x[0]), datasets: [{ data: mfrTop.map(x => x[1]), backgroundColor: "#38bdf8" }] }, options: { plugins: { legend: { display: false } }, indexAxis: "y", maintainAspectRatio: false } });
+}
+
+/* ---------- INIT ---------- */
+document.getElementById("hdr-badge").textContent = `${SALES.length} sales records • ${PRODUCTS.length.toLocaleString()} products`;
+document.getElementById("st-sales").textContent = SALES.length;
+document.getElementById("st-prod").textContent = PRODUCTS.length.toLocaleString();
+initSales(); initProducts(); initMarket();
+</script>
+</body>
+</html>
